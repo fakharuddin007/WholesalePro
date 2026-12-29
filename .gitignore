@@ -1,0 +1,25 @@
+# Secrets and local config — never commit
+wp-config.php
+.env
+.env.*
+!.env.example
+
+# WordPress core and third-party code (installed locally, not ours)
+wp-admin/
+wp-includes/
+wp-content/plugins/woocommerce/
+wp-content/uploads/
+wp-content/cache/
+wp-content/upgrade/
+
+# Database dumps and backups
+*.sql
+*.sql.gz
+*.zip
+*.log
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
