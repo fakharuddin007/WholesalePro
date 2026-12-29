@@ -1,0 +1,25 @@
+/*
+Theme Name: WholesalePro Child
+Theme URI: https://github.com/fakharuddin007/WholesalePro
+Description: Child theme for the WholesalePro B2B wholesale store (MoinSystems AI internship project). Custom styling lives here so parent theme updates never overwrite our work.
+Author: Hammad Bin Munir
+Template: twentytwentyfive
+Version: 0.1.0
+Text Domain: wholesalepro-child
+*/
+
+/* WholesalePro brand basics */
+:root {
+	--wp--preset--color--wholesalepro-primary: #14532d;
+	--wp--preset--color--wholesalepro-accent: #b45309;
+}
+
+.woocommerce ul.products li.product .price {
+	font-weight: 700;
+	color: var(--wp--preset--color--wholesalepro-primary);
+}
+
+.woocommerce a.button,
+.woocommerce button.button {
+	border-radius: 6px;
+}
