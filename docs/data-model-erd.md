@@ -1,98 +1,139 @@
-# WholesalePro — Data Model and ERD (Day 3)
+# WholesalePro — Entity Relationship Diagram (ERD) & Data Model
 
-SRS Day 03: define the data model for wholesale profile, approval,
-groups, pricing and quotes. Design only — no tables are created today.
-Implementation starts from Day 4 onwards in the `wholesalepro-core`
-plugin.
+**Document Reference:** SRS-MSAI-012 (Section 8)  
+**Milestone:** Day 03 — Data Model Definition  
+**Environment:** Local WordPress + WooCommerce (MySQL / MariaDB)
 
-## Design principles
-
-1. **WooCommerce owns products and orders.** Products, prices, stock,
-   carts and orders stay in WooCommerce tables. We never copy them into
-   our own tables, so there is one source of truth.
-2. **Our plugin owns only wholesale-specific data**: who applied, who
-   approved them, which group they belong to, tier pricing rules,
-   quotes, and the audit trail.
-3. **Prices never leak.** Wholesale prices are resolved server-side for
-   an approved buyer only (SRS FR-05, FR-18). Nothing in this model
-   stores a wholesale price where a guest, retail customer or pending
-   applicant could read it.
-4. **Every important change is auditable.** Approvals, rejections,
-   group changes and quote decisions write an `audit_events` row.
-
-## Entities
-
-### wholesale_profiles
-One row per user who applied for wholesale access.
-`id`, `user_id` (FK to WordPress user), `business_name`,
-`business_type`, `tax_id` (optional), `phone`, `city`,
-`status` (`pending` / `approved` / `rejected` / `suspended`),
-`group_id` (FK, set on approval), `created_at`, `updated_at`.
-
-### approval_requests
-One row per application review, so re-applications keep their history.
-`id`, `profile_id` (FK), `reviewed_by` (admin user id, null while
-pending), `decision` (`pending` / `approved` / `rejected`),
-`reason` (required on rejection), `created_at`, `decided_at`.
-
-### customer_groups
-Pricing/catalogue groups an approved buyer can belong to
-(e.g. Standard Wholesale, Premium Wholesale).
-`id`, `name`, `description`, `min_order_qty`, `min_order_amount`,
-`created_at`.
-
-### price_tiers
-Quantity-based price rules. A rule applies to a product (optionally a
-whole category) for one group.
-`id`, `group_id` (FK), `product_id` (WooCommerce product, nullable),
-`category_id` (nullable), `min_qty`, `unit_price`, `created_at`.
-Price resolution order: product tier → category tier → regular price,
-always checked server-side for the logged-in approved buyer.
-
-### quotes
-A buyer's request for a negotiated price on a set of items.
-`id`, `profile_id` (FK), `status` (`requested` / `quoted` /
-`accepted` / `declined` / `expired`), `buyer_note`, `admin_note`,
-`valid_until`, `created_at`, `updated_at`.
-
-### quote_items
-Lines inside a quote.
-`id`, `quote_id` (FK), `product_id`, `qty`, `requested_price`
-(nullable), `offered_price` (set by admin).
-
-### audit_events
-Append-only history of sensitive actions.
-`id`, `actor_user_id`, `event_type` (e.g. `application_approved`,
-`application_rejected`, `group_changed`, `quote_quoted`),
-`entity_type`, `entity_id`, `details` (JSON), `created_at`.
-Rows are never edited or deleted from the UI.
-
-### stock_alerts
-Back-in-stock requests from approved buyers.
-`id`, `profile_id` (FK), `product_id`, `notified_at` (null until the
-alert email is sent), `created_at`.
-
-## ERD
+## 1. Conceptual ER Diagram (Mermaid)
 
 ```mermaid
 erDiagram
-    WP_USER ||--o| WHOLESALE_PROFILE : "applies as"
-    WHOLESALE_PROFILE ||--o{ APPROVAL_REQUEST : "reviewed in"
-    CUSTOMER_GROUP ||--o{ WHOLESALE_PROFILE : "contains"
-    CUSTOMER_GROUP ||--o{ PRICE_TIER : "priced by"
-    WHOLESALE_PROFILE ||--o{ QUOTE : "requests"
-    QUOTE ||--|{ QUOTE_ITEM : "contains"
-    WHOLESALE_PROFILE ||--o{ STOCK_ALERT : "subscribes"
-    WP_USER ||--o{ AUDIT_EVENT : "acts in"
+    wp_users ||--o| wp_wholesale_profiles : "has"
+    wp_customer_groups ||--o{ wp_wholesale_profiles : "classifies"
+    wp_wholesale_profiles ||--o{ wp_approval_requests : "submits"
+    wp_users ||--o{ wp_approval_requests : "reviews"
+    wp_customer_groups ||--o{ wp_price_tiers : "defines"
+    wp_price_tiers }o--|| wp_posts : "applies_to_product"
+    wp_users ||--o{ wp_customer_prices : "receives"
+    wp_quotes ||--|{ wp_quote_items : "contains"
+    wp_users ||--o{ wp_quotes : "requests"
+    wp_posts ||--o{ wp_stock_alerts : "triggers"
+    wp_users ||--o{ wp_audit_events : "performs"
+
+    wp_customer_groups {
+        bigint id PK
+        varchar name
+        varchar slug
+        text permissions_scope
+        decimal min_order_amount
+        datetime created_at
+        datetime updated_at
+    }
+
+    wp_wholesale_profiles {
+        bigint id PK
+        bigint user_id FK
+        bigint customer_group_id FK
+        varchar company_name
+        varchar tax_id
+        varchar business_phone
+        varchar status "pending|approved|rejected|info_requested"
+        datetime created_at
+        datetime updated_at
+    }
+
+    wp_approval_requests {
+        bigint id PK
+        bigint wholesale_profile_id FK
+        bigint reviewer_id FK
+        varchar decision "pending|approved|rejected|info_requested"
+        text reason
+        datetime reviewed_at
+        datetime created_at
+        datetime updated_at
+    }
+
+    wp_price_tiers {
+        bigint id PK
+        bigint product_id FK
+        bigint variant_id FK "nullable"
+        bigint customer_group_id FK
+        int min_qty
+        int max_qty "nullable"
+        decimal tier_price
+        datetime created_at
+        datetime updated_at
+    }
+
+    wp_customer_prices {
+        bigint id PK
+        bigint user_id FK
+        bigint product_id FK
+        bigint variant_id FK "nullable"
+        decimal special_price
+        datetime created_at
+        datetime updated_at
+    }
+
+    wp_quotes {
+        bigint id PK
+        bigint user_id FK
+        varchar status "draft|submitted|reviewed|approved|rejected"
+        text buyer_notes
+        text admin_response
+        decimal total_estimated
+        datetime created_at
+        datetime updated_at
+    }
+
+    wp_quote_items {
+        bigint id PK
+        bigint quote_id FK
+        bigint product_id FK
+        bigint variant_id FK "nullable"
+        int qty
+        decimal unit_price
+        datetime created_at
+    }
+
+    wp_stock_alerts {
+        bigint id PK
+        bigint product_id FK
+        int threshold_qty
+        int current_qty
+        varchar status "open|acknowledged|resolved"
+        datetime created_at
+        datetime updated_at
+    }
+
+    wp_audit_events {
+        bigint id PK
+        bigint actor_id FK
+        varchar object_type
+        bigint object_id
+        varchar action
+        json metadata
+        varchar correlation_id
+        datetime created_at
+    }
 ```
 
-WooCommerce product and order tables are referenced by id
-(`product_id`) but not duplicated in this model.
+## 2. Entity Summary
+- **Customer Groups (`wp_customer_groups`)**: Defines buyer tiers (e.g., Retail, Silver Wholesale, Gold Wholesale) and minimum order rules.
+- **Wholesale Profiles (`wp_wholesale_profiles`)**: Stores B2B business details linked 1:1 with `wp_users`.
+- **Approval Requests (`wp_approval_requests`)**: Tracks every review, approval, rejection, or info request with actor, reason, and timestamp (FR-04).
+- **Price Tiers (`wp_price_tiers`)**: Quantity-breakpoint pricing per product/variant and customer group (FR-06).
+- **Customer Prices (`wp_customer_prices`)**: Negotiated overrides for specific approved buyers (FR-06).
+- **Quotes & Quote Items (`wp_quotes`, `wp_quote_items`)**: Supports B2B quote requests, line items, and admin responses (FR-09).
+- **Stock Alerts (`wp_stock_alerts`)**: Tracks low-stock threshold breaches for dashboard and Mailpit alerts (FR-12).
+- **Audit Events (`wp_audit_events`)**: Immutable log of pricing access, role changes, quote updates, and imports (FR-18).
 
-## Status flow (application)
+## 3. Design Principles
+1. WooCommerce owns products, stock, carts and orders — one source of truth, never copied.
+2. The custom plugin owns only wholesale data: profiles, approvals, groups, tier/customer pricing, quotes, stock alerts, audit.
+3. Prices never leak: wholesale prices resolve server-side for approved buyers only (FR-05, FR-08, FR-18).
+4. Every approval, rejection, group change and quote decision writes an audit event.
+5. Day 03 is design only — no tables are created today; implementation starts Day 04 in the wholesalepro-core plugin.
 
-`pending` → admin approves → `approved` (+ group assigned) or
-admin rejects with a reason → `rejected` (buyer may re-apply, which
-creates a new `approval_requests` row). An approved buyer can later be
-`suspended` by admin; suspension immediately hides wholesale prices
-and catalogue, enforced server-side.
+## 4. SRS Traceability
+FR-03 registration -> wholesale_profiles; FR-04 approval -> approval_requests; FR-05/FR-08 roles/catalogue -> customer_groups + profiles; FR-06 pricing -> price_tiers + customer_prices; FR-09 quotes -> quotes + quote_items; FR-12 stock alerts -> stock_alerts; FR-18 audit -> audit_events.
